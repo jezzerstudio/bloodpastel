@@ -1,0 +1,6 @@
+Package {
+    name: "bloodpastel"
+    version: "0.1.0"
+    entry: "bloodpastel.main"
+    ffi: Ffi {}
+}

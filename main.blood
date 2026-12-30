@@ -1,0 +1,370 @@
+namespace bloodpastel
+
+// bloodpastel: a tiny `pastel` clone written in Blood (pre-alpha 0.0.28).
+// Parse hex / rgb() / hsl() / basic named colors, show an ANSI truecolor
+// swatch, convert between formats, lighten, darken, mix, and gradient.
+
+pub struct Color {
+    r: u8,
+    g: u8,
+    b: u8,
+}
+
+pub fn clamp255(v: i64) -> u8 {
+    if v < 0i64 { return 0u8 }
+    if v > 255i64 { return 255u8 }
+    v.to_u8()
+}
+
+pub fn round_u8(v: f64) -> u8 {
+    clamp255((v + 0.5).to_i64())
+}
+
+pub fn lower_str(text: str) -> str {
+    std.text.ascii_lower_str(text)
+}
+
+pub fn hex_val(b: u8) -> i64 {
+    if b >= 48u8 && b <= 57u8 { return (b - 48u8).to_i64() }
+    if b >= 97u8 && b <= 102u8 { return (b - 87u8).to_i64() }
+    if b >= 65u8 && b <= 70u8 { return (b - 55u8).to_i64() }
+    -1i64
+}
+
+pub fn named_color(name: str) -> Color fails { std.Malformed } {
+    let n = lower_str(name)
+    if n == "black" { return Color { r: 0u8, g: 0u8, b: 0u8 } }
+    if n == "white" { return Color { r: 255u8, g: 255u8, b: 255u8 } }
+    if n == "red" { return Color { r: 255u8, g: 0u8, b: 0u8 } }
+    if n == "green" { return Color { r: 0u8, g: 128u8, b: 0u8 } }
+    if n == "lime" { return Color { r: 0u8, g: 255u8, b: 0u8 } }
+    if n == "blue" { return Color { r: 0u8, g: 0u8, b: 255u8 } }
+    if n == "yellow" { return Color { r: 255u8, g: 255u8, b: 0u8 } }
+    if n == "cyan" || n == "aqua" { return Color { r: 0u8, g: 255u8, b: 255u8 } }
+    if n == "magenta" || n == "fuchsia" { return Color { r: 255u8, g: 0u8, b: 255u8 } }
+    if n == "orange" { return Color { r: 255u8, g: 165u8, b: 0u8 } }
+    if n == "pink" { return Color { r: 255u8, g: 192u8, b: 203u8 } }
+    if n == "purple" { return Color { r: 128u8, g: 0u8, b: 128u8 } }
+    if n == "brown" { return Color { r: 165u8, g: 42u8, b: 42u8 } }
+    if n == "gray" || n == "grey" { return Color { r: 128u8, g: 128u8, b: 128u8 } }
+    if n == "silver" { return Color { r: 192u8, g: 192u8, b: 192u8 } }
+    if n == "maroon" { return Color { r: 128u8, g: 0u8, b: 0u8 } }
+    if n == "olive" { return Color { r: 128u8, g: 128u8, b: 0u8 } }
+    if n == "navy" { return Color { r: 0u8, g: 0u8, b: 128u8 } }
+    if n == "teal" { return Color { r: 0u8, g: 128u8, b: 128u8 } }
+    if n == "gold" { return Color { r: 255u8, g: 215u8, b: 0u8 } }
+    if n == "coral" { return Color { r: 255u8, g: 127u8, b: 80u8 } }
+    if n == "salmon" { return Color { r: 250u8, g: 128u8, b: 114u8 } }
+    if n == "khaki" { return Color { r: 240u8, g: 230u8, b: 140u8 } }
+    if n == "indigo" { return Color { r: 75u8, g: 0u8, b: 130u8 } }
+    if n == "violet" { return Color { r: 238u8, g: 130u8, b: 238u8 } }
+    if n == "turquoise" { return Color { r: 64u8, g: 224u8, b: 208u8 } }
+    if n == "beige" { return Color { r: 245u8, g: 245u8, b: 220u8 } }
+    if n == "ivory" { return Color { r: 255u8, g: 255u8, b: 240u8 } }
+    if n == "lavender" { return Color { r: 230u8, g: 230u8, b: 250u8 } }
+    if n == "crimson" { return Color { r: 220u8, g: 20u8, b: 60u8 } }
+    if n == "tomato" { return Color { r: 255u8, g: 99u8, b: 71u8 } }
+    if n == "orchid" { return Color { r: 218u8, g: 112u8, b: 214u8 } }
+    if n == "plum" { return Color { r: 221u8, g: 160u8, b: 221u8 } }
+    if n == "skyblue" { return Color { r: 135u8, g: 206u8, b: 235u8 } }
+    fail std.Malformed { at: 0u64 }
+}
+
+pub fn parse_number(text: str) -> f64 fails { std.Malformed } {
+    let t = text.trim()
+    let pct = t.ends_with("%")
+    let body = if pct { t[0..t.len() - 1u64].clone() } else { t.clone() }
+    let r: Option<f64> = try std.num.parse_f64(body)
+    if r is .Some(v) {
+        return if pct { v / 100.0 } else { v }
+    }
+    fail std.Malformed { at: 0u64 }
+}
+
+pub fn hsl_to_rgb(h_in: f64, s: f64, l: f64) -> Color {
+    let h = h_in - 360.0 * (h_in / 360.0).to_i64().to_f64()
+    let hh = if h < 0.0 { h + 360.0 } else { h }
+    let c = (1.0 - abs_f64(2.0 * l - 1.0)) * s
+    let x = c * (1.0 - abs_f64(mod_f64(hh / 60.0, 2.0) - 1.0))
+    let m = l - c / 2.0
+    let r = 0.0
+    let g = 0.0
+    let b = 0.0
+    if hh < 60.0 { r = c; g = x }
+    else if hh < 120.0 { r = x; g = c }
+    else if hh < 180.0 { g = c; b = x }
+    else if hh < 240.0 { g = x; b = c }
+    else if hh < 300.0 { r = x; b = c }
+    else { r = c; b = x }
+    Color { r: round_u8((r + m) * 255.0), g: round_u8((g + m) * 255.0), b: round_u8((b + m) * 255.0) }
+}
+
+pub fn abs_f64(v: f64) -> f64 {
+    if v < 0.0 { -v } else { v }
+}
+
+pub fn mod_f64(a: f64, b: f64) -> f64 {
+    a - b * (a / b).to_i64().to_f64()
+}
+
+// Returns [hue degrees, saturation 0..1, lightness 0..1] packed in a Vec.
+pub fn rgb_to_hsl(c: Color) -> Vec<f64> {
+    let r = c.r.to_f64() / 255.0
+    let g = c.g.to_f64() / 255.0
+    let b = c.b.to_f64() / 255.0
+    let max = max3(r, g, b)
+    let min = min3(r, g, b)
+    let l = (max + min) / 2.0
+    let out: Vec<f64> = []
+    if max == min {
+        out.push(0.0)
+        out.push(0.0)
+        out.push(l)
+        return move out
+    }
+    let d = max - min
+    let s = if l > 0.5 { d / (2.0 - max - min) } else { d / (max + min) }
+    let h = 0.0
+    if max == r {
+        h = 60.0 * mod_f64((g - b) / d, 6.0)
+        if h < 0.0 { h += 360.0 }
+    } else if max == g {
+        h = 60.0 * ((b - r) / d + 2.0)
+    } else {
+        h = 60.0 * ((r - g) / d + 4.0)
+    }
+    out.push(h)
+    out.push(s)
+    out.push(l)
+    move out
+}
+
+pub fn max3(a: f64, b: f64, c: f64) -> f64 {
+    let m = if a > b { a } else { b }
+    if m > c { m } else { c }
+}
+
+pub fn min3(a: f64, b: f64, c: f64) -> f64 {
+    let m = if a < b { a } else { b }
+    if m < c { m } else { c }
+}
+
+pub fn parse_color(text: str) -> Color fails { std.Malformed } {
+    let t = text.trim()
+    let low = lower_str(t)
+    if low.starts_with("rgb(") && low.ends_with(")") {
+        let inner = t[4u64..t.len() - 1u64].clone()
+        let parts = inner.split(",")
+        if parts.len() != 3u64 { fail std.Malformed { at: 0u64 } }
+        return Color {
+            r: clamp255(parse_number(parts[0])?.to_i64()),
+            g: clamp255(parse_number(parts[1])?.to_i64()),
+            b: clamp255(parse_number(parts[2])?.to_i64()),
+        }
+    }
+    if low.starts_with("hsl(") && low.ends_with(")") {
+        let inner = t[4u64..t.len() - 1u64].clone()
+        let parts = inner.split(",")
+        if parts.len() != 3u64 { fail std.Malformed { at: 0u64 } }
+        let h = parse_number(parts[0])?
+        let s = parse_number(parts[1])?
+        let l = parse_number(parts[2])?
+        return hsl_to_rgb(h, clamp01(s), clamp01(l))
+    }
+    let named = try named_color(t)
+    if named is .Ok(c) { return c }
+    let hex = if t.starts_with("#") { t[1u64..t.len()].clone() } else { t.clone() }
+    let bytes: [u8] = hex
+    if bytes.len() == 3u64 {
+        let r = hex_val(bytes[0])
+        let g = hex_val(bytes[1])
+        let b = hex_val(bytes[2])
+        if r < 0i64 || g < 0i64 || b < 0i64 { fail std.Malformed { at: 0u64 } }
+        return Color { r: (r * 17i64).to_u8(), g: (g * 17i64).to_u8(), b: (b * 17i64).to_u8() }
+    }
+    if bytes.len() == 6u64 {
+        let vals: Vec<i64> = []
+        let i: u64 = 0u64
+        while i < 6u64 {
+            let v = hex_val(bytes[i])
+            if v < 0i64 { fail std.Malformed { at: 0u64 } }
+            vals.push(v)
+            i += 1u64
+        }
+        return Color {
+            r: (vals[0] * 16i64 + vals[1]).to_u8(),
+            g: (vals[2] * 16i64 + vals[3]).to_u8(),
+            b: (vals[4] * 16i64 + vals[5]).to_u8(),
+        }
+    }
+    fail std.Malformed { at: 0u64 }
+}
+
+pub fn clamp01(v: f64) -> f64 {
+    if v < 0.0 { return 0.0 }
+    if v > 1.0 { return 1.0 }
+    v
+}
+
+pub fn hex2(v: u8) -> str {
+    let digits = "0123456789abcdef"
+    let hi = (v / 16u8).to_u64()
+    let lo = (v % 16u8).to_u64()
+    let out = ""
+    out.push(digits[hi..hi + 1u64].clone())
+    out.push(digits[lo..lo + 1u64].clone())
+    out
+}
+
+pub fn to_hex(c: Color) -> str {
+    "#${hex2(c.r)}${hex2(c.g)}${hex2(c.b)}"
+}
+
+pub fn describe(c: Color) -> str {
+    let hsl = rgb_to_hsl(c)
+    let h = (hsl[0] + 0.5).to_i64()
+    let s = (hsl[1] * 100.0 + 0.5).to_i64()
+    let l = (hsl[2] * 100.0 + 0.5).to_i64()
+    "${to_hex(c)}  rgb(${c.r}, ${c.g}, ${c.b})  hsl(${h}, ${s}%, ${l}%)"
+}
+
+pub fn swatch(c: Color) -> str {
+    "\u{1b}[48;2;${c.r};${c.g};${c.b}m    \u{1b}[0m"
+}
+
+pub fn mix(a: Color, b: Color, t: f64) -> Color {
+    let k = clamp01(t)
+    Color {
+        r: round_u8(a.r.to_f64() + (b.r.to_f64() - a.r.to_f64()) * k),
+        g: round_u8(a.g.to_f64() + (b.g.to_f64() - a.g.to_f64()) * k),
+        b: round_u8(a.b.to_f64() + (b.b.to_f64() - a.b.to_f64()) * k),
+    }
+}
+
+pub fn lighten(c: Color, amt: f64) -> Color {
+    mix(c, Color { r: 255u8, g: 255u8, b: 255u8 }, amt)
+}
+
+pub fn darken(c: Color, amt: f64) -> Color {
+    mix(c, Color { r: 0u8, g: 0u8, b: 0u8 }, amt)
+}
+
+pub fn usage() -> str {
+    "bloodpastel 0.1.0 -- color tool written in Blood\nusage:\n  bloodpastel COLOR...              show swatch + hex/rgb/hsl\n  bloodpastel lighten COLOR AMOUNT  mix toward white (0..1 or %)\n  bloodpastel darken COLOR AMOUNT   mix toward black\n  bloodpastel mix A B [RATIO]       blend two colors (default 0.5)\n  bloodpastel gradient A B N        N steps from A to B\n  --help / --version\nCOLOR: #rgb, #rrggbb, rgb(r,g,b), hsl(h,s%,l%), or a basic name (red, teal, gold, ...)\n"
+}
+
+pub fn show(c: Color, mut out: std.bytes.Bytes) {
+    out.push_str(swatch(c))
+    out.push_str(" ")
+    out.push_str(describe(c))
+    out.push_str("\n")
+}
+
+pub fn must_color(text: str) -> Color needs { std.sys.Stdio, std.os.Libc } {
+    let r = try parse_color(text)
+    if r is .Ok(c) { return c }
+    std.sys.Stdio.eprintln("bloodpastel: cannot parse color '${text}'")
+    std.os.exit(2u8)
+    Color { r: 0u8, g: 0u8, b: 0u8 }
+}
+
+pub fn must_amount(text: str) -> f64 needs { std.sys.Stdio, std.os.Libc } {
+    let r = try parse_number(text)
+    if r is .Ok(v) { return v }
+    std.sys.Stdio.eprintln("bloodpastel: bad amount '${text}'")
+    std.os.exit(2u8)
+    0.0
+}
+
+pub fn main() needs { std.sys.Stdio, std.sys.Env, std.os.Libc } fails { std.sys.IoError } {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        if args.len() == 0u64 {
+            std.sys.Stdio.eprintln(usage())
+            std.os.exit(2u8)
+        }
+        let first = args[0].clone()
+        if first == "--help" || first == "-h" {
+            std.sys.Stdio.write_out(usage())?
+            return
+        }
+        if first == "--version" {
+            std.sys.Stdio.write_out("bloodpastel 0.1.0 (Blood 0.0.28)\n")?
+            return
+        }
+        let out = std.bytes.Bytes.new()
+        if first == "lighten" || first == "darken" {
+            if args.len() != 3u64 {
+                std.sys.Stdio.eprintln("usage: bloodpastel ${first} COLOR AMOUNT")
+                std.os.exit(2u8)
+            }
+            let c = must_color(args[1])
+            let amt = must_amount(args[2])
+            show(if first == "lighten" { lighten(c, amt) } else { darken(c, amt) }, mut out)
+        } else if first == "mix" {
+            if args.len() < 3u64 || args.len() > 4u64 {
+                std.sys.Stdio.eprintln("usage: bloodpastel mix A B [RATIO]")
+                std.os.exit(2u8)
+            }
+            let ratio = if args.len() == 4u64 { must_amount(args[3]) } else { 0.5 }
+            show(mix(must_color(args[1]), must_color(args[2]), ratio), mut out)
+        } else if first == "gradient" {
+            if args.len() != 4u64 {
+                std.sys.Stdio.eprintln("usage: bloodpastel gradient A B N")
+                std.os.exit(2u8)
+            }
+            let a = must_color(args[1])
+            let b = must_color(args[2])
+            let n_r: Option<i64> = try std.num.parse_i64(args[3])
+            let n = n_r ?? 0i64
+            if n < 2i64 || n > 256i64 {
+                std.sys.Stdio.eprintln("bloodpastel: gradient N must be 2..256")
+                std.os.exit(2u8)
+            }
+            let i: i64 = 0i64
+            while i < n {
+                show(mix(a, b, i.to_f64() / (n - 1i64).to_f64()), mut out)
+                i += 1i64
+            }
+        } else {
+            let i: u64 = 0u64
+            while i < args.len() {
+                show(must_color(args[i]), mut out)
+                i += 1u64
+            }
+        }
+        std.sys.Stdio.write_out(out.view_of())?
+    }
+}
+
+test "parse formats agree" {
+    let a = try parse_color("#ff8000")
+    let b = try parse_color("rgb(255, 128, 0)")
+    let c = try parse_color("#f80")
+    assert a.is_ok() && b.is_ok() && c.is_ok()
+    assert to_hex(a.ok() ?? Color { r: 0u8, g: 0u8, b: 0u8 }) == "#ff8000"
+    assert to_hex(b.ok() ?? Color { r: 0u8, g: 0u8, b: 0u8 }) == "#ff8000"
+    assert to_hex(c.ok() ?? Color { r: 0u8, g: 0u8, b: 0u8 }) == "#ff8800"
+    let named = try parse_color("teal")
+    assert to_hex(named.ok() ?? Color { r: 0u8, g: 0u8, b: 0u8 }) == "#008080"
+    let bad = try parse_color("notacolor")
+    assert bad.is_err()
+}
+
+test "hsl round trip" {
+    let c = hsl_to_rgb(120.0, 1.0, 0.25)
+    assert to_hex(c) == "#008000"
+    let hsl = rgb_to_hsl(Color { r: 255u8, g: 0u8, b: 0u8 })
+    assert hsl[0] == 0.0
+    assert hsl[1] == 1.0
+    assert hsl[2] == 0.5
+}
+
+test "mix lighten darken" {
+    let black = Color { r: 0u8, g: 0u8, b: 0u8 }
+    let white = Color { r: 255u8, g: 255u8, b: 255u8 }
+    assert to_hex(mix(black, white, 0.5)) == "#808080"
+    assert to_hex(lighten(black, 1.0)) == "#ffffff"
+    assert to_hex(darken(white, 1.0)) == "#000000"
+    assert to_hex(mix(black, white, 0.0)) == "#000000"
+}
